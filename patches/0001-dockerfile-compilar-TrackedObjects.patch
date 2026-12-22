@@ -1,0 +1,13 @@
+diff --git a/Dockerfile b/Dockerfile
+index 332aab8..f9493c9 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -68,7 +68,7 @@ COPY . /app
+ # Recompila el esquema Protobuf para que coincida con el runtime instalado
+ # y descarta los artefactos Hailo copiados con el código (ya están instalados).
+ RUN protoc --proto_path=ADASCore/protos --python_out=ADASCore/protos \
+-        ADASCore/protos/imagen.proto \
++        ADASCore/protos/imagen.proto ADASCore/protos/TrackedObjects.proto \
+     && rm -rf /app/ADASCore/hailo_pkg
+ 
+ # Todo el código fuente vive en ADASCore/: los contenedores arrancan ahí para que

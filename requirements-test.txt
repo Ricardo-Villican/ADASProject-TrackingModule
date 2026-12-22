@@ -1,0 +1,6 @@
+# Solo para correr las pruebas y regenerar el .pb2 (el nodo en sí necesita numpy y protobuf, que ya trae la imagen adas:pi5)
+numpy
+protobuf>=3.20
+pytest
+scipy          # opcional: el tracker trae su propio algoritmo húngaro si no está
+grpcio-tools   # opcional: solo para tools/generate_pb2.py

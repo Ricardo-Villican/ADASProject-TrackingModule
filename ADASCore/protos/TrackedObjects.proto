@@ -1,0 +1,86 @@
+syntax = "proto3";
+
+// Esquema del nodo de tracking (main_tracker.py).
+//
+// Se publica en un topic independiente (por defecto `adas_tracked_objects`), SEPARADO de
+// imagen.proto: no modifica VideoFrame/DetectedObject, así que los nodos existentes
+// (cámaras, relay, central) siguen funcionando sin cambios.
+//
+// Usa su propio package para no chocar con los nombres de enum de `protocolBuffers`
+// (NONE, JPEG, ...) dentro del descriptor pool de protobuf.
+package adas.tracking;
+
+// Marco EGO CAR (el mismo de adas_geometry.camera_to_ego, vista desde arriba):
+//   X -> derecha del vehículo,  Y -> frente del vehículo,  origen = centro del EGO CAR.
+// Todas las distancias en metros, velocidades en m/s, ángulos en grados.
+
+enum TrackState {
+    TRACK_STATE_UNSPECIFIED = 0;
+    TRACK_STATE_VISIBLE     = 1;   // visto en el último frame procesado de su cámara
+    TRACK_STATE_PREDICTED   = 2;   // fuera de vista (oclusión o zona ciega entre cámaras):
+                                   // el ID sigue vivo y la posición está extrapolada
+}
+
+enum CollisionRisk {
+    COLLISION_RISK_NONE     = 0;
+    COLLISION_RISK_WARNING  = 1;   // 0 <= ttc_s < umbral de advertencia
+    COLLISION_RISK_CRITICAL = 2;   // 0 <= ttc_s < umbral crítico
+}
+
+message Vec2 {
+    float x = 1;
+    float y = 2;
+}
+
+message TrackedObject {
+    // --- Identidad ---
+    int64 track_id = 1;            // ID GLOBAL persistente: se conserva al pasar de una cámara a otra
+    int32 camera_id = 2;           // última cámara que lo vio (1..4)
+    int32 local_track_id = 3;      // ID local de ByteTrack dentro de camera_id (0 si PREDICTED)
+    int32 cls_id = 4;              // clase COCO (voto mayoritario durante la vida del track)
+    string label = 5;
+    float conf = 6;                // confianza de la última detección
+    TrackState state = 7;
+
+    // --- Caja en píxeles del frame de camera_id (solo si state == VISIBLE; si no, ceros) ---
+    int32 x1 = 8;
+    int32 y1 = 9;
+    int32 x2 = 10;
+    int32 y2 = 11;
+
+    // --- Cinemática en el marco EGO CAR ---
+    Vec2 position = 12;            // posición observada (VISIBLE) o predicha (PREDICTED)
+    float dist_m = 13;             // distancia al parachoques de la última detección
+    Vec2 velocity = 14;            // velocidad RELATIVA al EGO CAR (ventana de N fotogramas)
+    float speed_mps = 15;          // |velocity|
+    float heading_deg = 16;        // dirección del movimiento: 0 = frente, 90 = izquierda,
+                                   // 180 = atrás, -90 = derecha (igual que CAMERA_YAWS_DEG)
+    float closing_speed_mps = 17;  // componente radial: > 0 se acerca al EGO CAR, < 0 se aleja
+
+    // --- Time-To-Collision ---
+    float ttc_s = 18;              // segundos hasta tocar el EGO CAR (inflado por un margen).
+                                   // -1 = sin colisión prevista o datos insuficientes.
+    CollisionRisk risk = 19;
+
+    // --- Calidad / historial ---
+    int32 history_samples = 20;    // muestras (fotogramas) usadas en la estimación de velocidad
+    float age_s = 21;              // tiempo desde que nació el ID global
+    float seconds_since_seen = 22; // 0 si VISIBLE
+    int32 camera_handoffs = 23;    // veces que conservó el ID al cambiar de cámara
+    repeated int32 camera_path = 24;  // cámaras por las que pasó, en orden (sin repetir seguidas)
+}
+
+message TrackedObjects {
+    double timestamp = 1;          // reloj del nodo tracker (s, epoch) al publicar
+    int64 sequence = 2;            // contador de mensajes (detecta pérdidas)
+    int32 source_camera = 3;       // cámara cuyo mensaje disparó esta actualización
+    int64 source_frame_number = 4; // VideoFrame.frame_number de ese mensaje
+    double source_timestamp = 5;   // VideoFrame.timestamp alineado al reloj del tracker
+    float processing_ms = 6;       // coste de esta actualización en el nodo tracker
+    string algorithm = 7;          // "bytetrack" | "sort"
+    int32 history_window = 8;      // N fotogramas del historial de movimiento
+
+    // Escena completa: todos los IDs vivos de TODAS las cámaras (VISIBLE y PREDICTED),
+    // ordenados por riesgo / TTC ascendente.
+    repeated TrackedObject objects = 9;
+}
